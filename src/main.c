@@ -7,27 +7,11 @@
 #include "gui.h"
 #include "hook.h"
 
-static bool has_minimized_arg(void) {
-    int argc = 0;
-    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    bool minimized = false;
-    if (argv) {
-        for (int i = 1; i < argc; i++) {
-            if (_wcsicmp(argv[i], L"--minimized") == 0) {
-                minimized = true;
-                break;
-            }
-        }
-        LocalFree(argv);
-    }
-    return minimized;
-}
-
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
     (void)hPrevInstance;
     (void)lpCmdLine;
 
-    bool start_minimized = has_minimized_arg();
+    bool start_minimized = autostart_command_has_minimized_arg(GetCommandLineW());
 
     // 0. Previne multiplas instancias do Nimbox em execucao simultanea
     HANDLE hMutex = CreateMutexW(NULL, TRUE, L"NimboxSingleInstanceMutex");
@@ -35,7 +19,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         if (!start_minimized) {
             HWND hExisting = FindWindowW(L"NimboxMainWindowClassW", NULL);
             if (hExisting) {
-                ShowWindow(hExisting, SW_RESTORE);
+                ShowWindow(hExisting, IsIconic(hExisting) ? SW_RESTORE : SW_SHOW);
                 SetForegroundWindow(hExisting);
             }
         }
@@ -47,6 +31,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     AppSettings settings;
     settings_load(&settings);
     settings.start_with_windows = autostart_is_enabled();
+    if (settings.start_with_windows) {
+        autostart_ensure_minimized();
+    }
 
     // 2. Inicializa a lista dinamica de snippets em memoria e carrega do disco
     SnippetList snippets;

@@ -218,6 +218,59 @@ int main(void) {
     }
     printf("    [OK] Valor do Registro validado com aspas e argumento --minimized.\n");
 
+    // Valida parser de argumento --minimized (evita falsos positivos no caminho)
+    if (!autostart_command_has_minimized_arg(L"\"C:\\Nimbox\\Nimbox.exe\" --minimized") ||
+        !autostart_command_has_minimized_arg(L"\"C:\\Nimbox\\Nimbox.exe\" --MINIMIZED") ||
+        autostart_command_has_minimized_arg(L"\"C:\\Nimbox\\Nimbox.exe\"") ||
+        autostart_command_has_minimized_arg(L"\"C:\\pasta--minimized\\Nimbox.exe\"") ||
+        autostart_command_has_minimized_arg(L"\"C:\\Nimbox\\Nimbox.exe\" --minimized-extra") ||
+        autostart_command_has_minimized_arg(L"") ||
+        autostart_command_has_minimized_arg(NULL)) {
+        printf("    [FALHA] Parser autostart_command_has_minimized_arg falhou em um ou mais casos.\n");
+        goto cleanup;
+    }
+    printf("    [OK] Parser de --minimized validado sem falsos positivos.\n");
+
+    // Valida migracao de entrada existente sem --minimized e preservacao de outros caminhos
+    HKEY hMigrateKey = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, test_subkey, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, &hMigrateKey) == ERROR_SUCCESS) {
+        wchar_t legacy_quoted[MAX_PATH + 8] = {0};
+        swprintf(legacy_quoted, MAX_PATH + 8, L"\"%ls\"", exe_path);
+        RegSetValueExW(hMigrateKey, L"Nimbox", 0, REG_SZ, (const BYTE *)legacy_quoted, (DWORD)((wcslen(legacy_quoted) + 1) * sizeof(wchar_t)));
+        RegCloseKey(hMigrateKey);
+    }
+    if (!autostart_ensure_minimized_in_key(test_subkey) ||
+        !autostart_read_command_in_key(test_subkey, reg_cmd, MAX_PATH + 32) ||
+        wcscmp(reg_cmd, expected_cmd) != 0) {
+        printf("    [FALHA] Migracao de entrada com aspas sem --minimized falhou.\n");
+        goto cleanup;
+    }
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, test_subkey, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, &hMigrateKey) == ERROR_SUCCESS) {
+        RegSetValueExW(hMigrateKey, L"Nimbox", 0, REG_SZ, (const BYTE *)exe_path, (DWORD)((wcslen(exe_path) + 1) * sizeof(wchar_t)));
+        RegCloseKey(hMigrateKey);
+    }
+    if (!autostart_ensure_minimized_in_key(test_subkey) ||
+        !autostart_read_command_in_key(test_subkey, reg_cmd, MAX_PATH + 32) ||
+        wcscmp(reg_cmd, expected_cmd) != 0) {
+        printf("    [FALHA] Migracao de entrada sem aspas e sem --minimized falhou.\n");
+        goto cleanup;
+    }
+
+    // Entrada apontando para outro executavel nao deve ser alterada
+    const wchar_t *other_exe_cmd = L"\"C:\\OutroCaminho\\Nimbox.exe\"";
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, test_subkey, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, &hMigrateKey) == ERROR_SUCCESS) {
+        RegSetValueExW(hMigrateKey, L"Nimbox", 0, REG_SZ, (const BYTE *)other_exe_cmd, (DWORD)((wcslen(other_exe_cmd) + 1) * sizeof(wchar_t)));
+        RegCloseKey(hMigrateKey);
+    }
+    if (!autostart_ensure_minimized_in_key(test_subkey) ||
+        !autostart_read_command_in_key(test_subkey, reg_cmd, MAX_PATH + 32) ||
+        wcscmp(reg_cmd, other_exe_cmd) != 0) {
+        printf("    [FALHA] Migracao alterou indevidamente entrada de outro executavel.\n");
+        goto cleanup;
+    }
+    printf("    [OK] Migracao de entradas antigas validada preservando outros caminhos.\n");
+
     // Adiciona outro valor irmao na mesma chave para garantir que desativar remove apenas "Nimbox"
     HKEY hTestKey = NULL;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, test_subkey, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, &hTestKey) == ERROR_SUCCESS) {

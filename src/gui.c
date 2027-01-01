@@ -134,6 +134,7 @@ static bool s_search_has_text = false;
 // Dados para a bandeja do sistema (Unicode)
 static NOTIFYICONDATAW s_nid = {0};
 static bool s_tray_created = false;
+static UINT s_wmTaskbarCreated = 0;
 
 // Dados em transito durante a edicao/criacao no modal
 static Snippet *s_current_editing = NULL;
@@ -2121,7 +2122,7 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         }
 
         case WM_APP_TRAYMSG: {
-            if (lParam == WM_LBUTTONDBLCLK) {
+            if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
                 gui_show_window(true);
             } else if (lParam == WM_RBUTTONUP) {
                 tray_show_menu(hwnd);
@@ -2155,6 +2156,11 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             break;
 
         default:
+            if (s_wmTaskbarCreated != 0 && msg == s_wmTaskbarCreated) {
+                s_tray_created = false;
+                tray_init(hwnd);
+                return 0;
+            }
             return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
     return 0;
@@ -2164,6 +2170,7 @@ bool gui_init(HINSTANCE hInstance, int nCmdShow, SnippetList *snippets, AppSetti
     s_hInstance = hInstance;
     s_snippets = snippets;
     s_settings = settings;
+    s_wmTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     s_table.selected_index = -1;
     s_table.selected_id = -1;
     s_table.hover_index = -1;
@@ -2272,8 +2279,11 @@ bool gui_init(HINSTANCE hInstance, int nCmdShow, SnippetList *snippets, AppSetti
 
     apply_window_decorations(s_hwndMain, p->is_dark);
 
-    ShowWindow(s_hwndMain, nCmdShow);
+    // Quando nCmdShow == SW_HIDE, nao chamamos ShowWindow na inicializacao:
+    // a primeira chamada a ShowWindow pode ignorar SW_HIDE se STARTUPINFO definir
+    // STARTF_USESHOWWINDOW, exibindo ou piscando a janela indevidamente.
     if (nCmdShow != SW_HIDE) {
+        ShowWindow(s_hwndMain, nCmdShow);
         UpdateWindow(s_hwndMain);
     }
     return true;
@@ -2282,7 +2292,11 @@ bool gui_init(HINSTANCE hInstance, int nCmdShow, SnippetList *snippets, AppSetti
 void gui_show_window(bool show) {
     if (s_hwndMain) {
         if (show) {
-            ShowWindow(s_hwndMain, IsIconic(s_hwndMain) ? SW_RESTORE : SW_SHOW);
+            int cmd = IsIconic(s_hwndMain) ? SW_RESTORE : SW_SHOW;
+            ShowWindow(s_hwndMain, cmd);
+            if (!IsWindowVisible(s_hwndMain) || IsIconic(s_hwndMain)) {
+                ShowWindow(s_hwndMain, IsIconic(s_hwndMain) ? SW_RESTORE : SW_SHOW);
+            }
             UpdateWindow(s_hwndMain);
             SetForegroundWindow(s_hwndMain);
         } else {
